@@ -58,6 +58,10 @@ class StockStore:
         self._settle = redis.register_script((_SCRIPTS / "settle.lua").read_text())
         self._set_available = redis.register_script((_SCRIPTS / "set_available.lua").read_text())
 
+    @property
+    def expires_reservations(self) -> bool:
+        return self._reservation_ttl > 0
+
     def is_low(self, level: StockLevel) -> bool:
         return level.available < self.low_stock_threshold
 
@@ -82,9 +86,11 @@ class StockStore:
     async def reserve(self, event_id: str, order_id: str, items: dict[str, int]) -> ReserveResult:
         """All-or-nothing reservation of {product_id: quantity}, applied at most once per event_id."""
         keys = [processed_event_key(event_id), reservation_key(order_id), EXPIRY_KEY]
+        # Without a TTL the reservation gets score +inf, so release_expired never picks it.
+        expires_at = self._clock() + self._reservation_ttl if self.expires_reservations else "+inf"
         args: list[str | int | float] = [
             order_id,
-            self._clock() + self._reservation_ttl,
+            expires_at,
             PROCESSED_EVENT_TTL_SECONDS,
             self.low_stock_threshold,
         ]

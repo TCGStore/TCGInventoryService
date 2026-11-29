@@ -1,3 +1,4 @@
+import json
 from typing import Any
 
 import pytest
@@ -110,3 +111,31 @@ async def test_unknown_event_type_is_ignored(handler, published):
 async def test_malformed_events_are_rejected(handler, event):
     with pytest.raises(InvalidEvent):
         await handler.handle(event)
+
+
+class FakeMessage:
+    """Stands in for an aio-pika message whose channel closed before the ack."""
+
+    message_id = "msg_1"
+
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    async def ack(self) -> None:
+        raise ConnectionError("channel closed")
+
+    async def nack(self, requeue: bool = True) -> None:
+        raise ConnectionError("channel closed")
+
+    async def reject(self, requeue: bool = False) -> None:
+        raise ConnectionError("channel closed")
+
+
+async def test_failed_ack_does_not_kill_the_consumer(store, handler):
+    from inventory.events import EventBus
+
+    await store.seed("prd_a", 10)
+    body = json.dumps(order_created("evt_1", "ord_1", ("prd_a", 1))).encode()
+
+    await EventBus._process(FakeMessage(body), handler)  # must not raise
+    await EventBus._process(FakeMessage(b"not json"), handler)

@@ -59,8 +59,11 @@ intercalar otros comandos**, así que el chequeo y el descuento son una sola ope
 - **Eventos repetidos:** RabbitMQ puede entregar dos veces el mismo mensaje. Un
   `order.created` repetido (mismo `eventId`) no reserva de nuevo: vuelve a publicar
   el resultado que ya tuvo. `order.confirmed` / `order.cancelled` sin reserva no hacen nada.
-- **Reservas que vencen:** si un pedido no se confirma ni se cancela en
-  `RESERVATION_TTL_SECONDS` (15 min), una tarea que corre cada 30 s libera el stock.
+- **Las reservas no vencen** (por defecto): orders-service siempre responde a
+  `stock.reserved` con `order.confirmed` u `order.cancelled`, aunque tarde (por ejemplo, si
+  estuvo caído). Liberar antes una reserva permitiría vender esas unidades a otro cliente y
+  después confirmar el pedido original: sobreventa. Si igual quieres que venzan, define
+  `RESERVATION_TTL_SECONDS` y una tarea que corre cada 30 s liberará las vencidas.
 - **`stock.low`** se publica solo cuando `available` **cruza** el umbral hacia abajo
   (de 3 a 2, por ejemplo), no en cada venta posterior. También al bajar el stock con `SetStock`.
 - **Mensajes inválidos** (JSON roto, faltan campos) se descartan con un log de error;
@@ -115,7 +118,7 @@ Para ver los eventos, abre el panel de RabbitMQ en <http://localhost:15672>
 | `REDIS_URL` | `redis://localhost:6379/0` | |
 | `GRPC_PORT` | `50053` | |
 | `LOW_STOCK_THRESHOLD` | `3` | `low_stock` = `available` < umbral |
-| `RESERVATION_TTL_SECONDS` | `900` | cuánto dura una reserva sin confirmar |
+| `RESERVATION_TTL_SECONDS` | `0` | `0` = las reservas no vencen; si es mayor, segundos hasta liberar una reserva sin confirmar (riesgo de sobreventa) |
 
 ## Notas para quien consume este servicio
 

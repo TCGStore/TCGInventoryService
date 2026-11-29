@@ -5,6 +5,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timezone
+from collections.abc import Awaitable
 from typing import Any, Protocol
 
 import aio_pika
@@ -85,10 +86,20 @@ class EventBus:
             await handler.handle(event)
         except (json.JSONDecodeError, InvalidEvent) as exc:
             log.error("dropping invalid message %s: %s", message.message_id, exc)
-            await message.reject(requeue=False)
+            await _settle(message, message.reject(requeue=False))
         except Exception:
             log.exception("failed to process message %s, requeueing", message.message_id)
             await asyncio.sleep(1)  # avoids a hot loop while Redis or RabbitMQ recover
-            await message.nack(requeue=True)
+            await _settle(message, message.nack(requeue=True))
         else:
-            await message.ack()
+            await _settle(message, message.ack())
+
+
+async def _settle(message: AbstractIncomingMessage, settle: Awaitable[None]) -> None:
+    """If the channel closed (e.g. RabbitMQ restarted), the ack can't be sent, but RabbitMQ already
+    requeued the message and redelivers it after connect_robust reconnects. Raising here would kill
+    the consumer and with it the whole service, so it's only logged."""
+    try:
+        await settle
+    except Exception:
+        log.warning("could not ack/nack message %s, RabbitMQ will redeliver it", message.message_id, exc_info=True)
