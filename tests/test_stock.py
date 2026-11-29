@@ -1,5 +1,8 @@
+from fakeredis import FakeAsyncRedis
+
 from inventory.stock import StockLevel, StockStore
-from tests.conftest import TTL, FakeClock
+
+from tests.conftest import THRESHOLD, TTL, FakeClock
 
 
 async def levels(store: StockStore, *product_ids: str) -> dict[str, tuple[int, int]]:
@@ -79,6 +82,21 @@ async def test_release_expired_frees_only_old_reservations(store: StockStore, cl
 
     assert await store.release_expired() == ["ord_old"]
     assert await levels(store, "prd_a") == {"prd_a": (9, 1)}
+
+
+async def test_reservations_never_expire_without_ttl(clock: FakeClock):
+    redis = FakeAsyncRedis(decode_responses=True)
+    store = StockStore(redis, low_stock_threshold=THRESHOLD, reservation_ttl_seconds=0, clock=clock)
+    await store.seed("prd_a", 10)
+    await store.reserve("evt_1", "ord_1", {"prd_a": 1})
+
+    clock.now += 365 * 24 * 3600
+
+    assert not store.expires_reservations
+    assert await store.release_expired() == []
+    assert await store.sell("ord_1")
+    assert await levels(store, "prd_a") == {"prd_a": (9, 0)}
+    await redis.aclose()
 
 
 async def test_set_available_keeps_reserved_units(store: StockStore):

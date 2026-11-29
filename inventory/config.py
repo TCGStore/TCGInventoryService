@@ -20,5 +20,7 @@ class Config:
             redis_url=os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
             rabbitmq_url=rabbitmq_url,
             low_stock_threshold=int(os.environ.get("LOW_STOCK_THRESHOLD", "3")),
-            reservation_ttl_seconds=int(os.environ.get("RESERVATION_TTL_SECONDS", "900")),
+            # 0 (default): reservations never expire. orders-service always answers stock.reserved
+            # with order.confirmed or order.cancelled, so releasing one early can oversell.
+            reservation_ttl_seconds=int(os.environ.get("RESERVATION_TTL_SECONDS", "0")),
         )

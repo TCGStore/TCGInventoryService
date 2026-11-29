@@ -27,8 +27,10 @@ class OrderEventHandler:
             await self._on_order_created(_required_str(event, "eventId"), data)
         elif event_type == "order.confirmed":
             order_id = _required_str(data, "orderId")
-            if not await self._store.sell(order_id):
-                log.warning("order %s confirmed without a reservation (expired or already sold)", order_id)
+            if not await self._store.sell(order_id) and self._store.expires_reservations:
+                # Normal for a redelivered event; otherwise the reservation expired and its units
+                # may have been sold to someone else (see RESERVATION_TTL_SECONDS).
+                log.error("order %s confirmed without a reservation: already sold or expired", order_id)
         elif event_type == "order.cancelled":
             # No reservation is normal here: the order may have failed for lack of stock.
             await self._store.release(_required_str(data, "orderId"))
